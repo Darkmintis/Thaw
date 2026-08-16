@@ -1,0 +1,11 @@
+# Build artifacts
+/bin/
+/dist/
+/tmp/
+*.exe
+/thaw
+.local/
+
+# Thaw local state (snapshots, locks)
+.thaw/
+

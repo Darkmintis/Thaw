@@ -1,0 +1,1 @@
+Because example depends on flutter_lints ^4.0.0 which depends on lints ^4.0.0 which doesn't depend on any version of lints, flutter_lints from sdk is forbidden.

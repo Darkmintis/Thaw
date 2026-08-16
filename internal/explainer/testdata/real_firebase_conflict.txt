@@ -1,0 +1,4 @@
+Because firebase_auth >=5.3.0 <5.3.4 depends on firebase_core_platform_interface ^5.3.0 and firebase_auth >=5.3.4 <5.6.1 depends on firebase_core_platform_interface ^5.3.1, firebase_auth >=5.3.0 <5.6.1 requires firebase_core_platform_interface ^5.3.0.
+And because firebase_auth >=5.6.1 <5.6.2 depends on firebase_core_platform_interface ^5.4.1 and firebase_auth >=5.6.2 <5.7.0 depends on firebase_core ^3.15.1, firebase_auth >=5.3.0 <5.7.0 requires firebase_core_platform_interface ^5.3.0 or firebase_core ^3.15.1.
+And because firebase_auth ^5.7.0 depends on firebase_core ^3.15.2 which depends on firebase_core_platform_interface ^6.0.0, firebase_core >=4.0.0 <4.1.1 is incompatible with firebase_auth ^5.3.0.
+So, because fbase_app depends on both firebase_core 4.1.0 and firebase_auth ^5.3.0, version solving failed.

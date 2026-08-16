@@ -1,0 +1,13 @@
+name: example_workspace
+description: A Dart workspace example project used by Thaw tests.
+publish_to: none
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+workspace:
+  - packages/foo
+  - packages/bar
+
+dependencies:
+  path: ^1.9.0

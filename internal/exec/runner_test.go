@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
 )
 
 // helperEnv re-executes the test binary as a child process with a known

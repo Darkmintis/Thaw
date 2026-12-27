@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
-	"github.com/darkmintis/Thaw/internal/explainer"
-	"github.com/darkmintis/Thaw/internal/planner"
-	"github.com/darkmintis/Thaw/internal/project"
-	"github.com/darkmintis/Thaw/internal/report"
-	"github.com/darkmintis/Thaw/internal/semver"
-	"github.com/darkmintis/Thaw/internal/snapshot"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
+	"github.com/darkmintis/thaw/internal/explainer"
+	"github.com/darkmintis/thaw/internal/planner"
+	"github.com/darkmintis/thaw/internal/project"
+	"github.com/darkmintis/thaw/internal/report"
+	"github.com/darkmintis/thaw/internal/semver"
+	"github.com/darkmintis/thaw/internal/snapshot"
 	"github.com/spf13/cobra"
 )
 
@@ -25,7 +26,7 @@ func (a *app) analyze(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	if err := a.preflightToolchain(info); err != nil {
+	if err := a.preflightToolchain(ctx, info); err != nil {
 		return err
 	}
 	if err := a.ensureLocked(ctx, info); err != nil {
@@ -36,28 +37,30 @@ func (a *app) analyze(cmd *cobra.Command) error {
 		return a.renderAnalyzeJSON(info)
 	}
 
-	fmt.Fprintf(a.out, "Project: %s (%s)\n", info.Name, flutterDart(info))
-	fmt.Fprintf(a.out, "SDK constraint: %s\n", info.SDKConstraint)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Project: %s (%s)\n", info.Name, flutterDart(info))
+	fmt.Fprintf(&b, "SDK constraint: %s\n", info.SDKConstraint)
 	if info.Lock != nil {
-		fmt.Fprintf(a.out, "Resolved packages: %d\n", len(info.Lock.Packages))
+		fmt.Fprintf(&b, "Resolved packages: %d\n", len(info.Lock.Packages))
 	}
-	fmt.Fprint(a.out, "\nDependencies:\n")
+	b.WriteString("\nDependencies:\n")
 	for name, con := range info.Dependencies {
-		body := fmt.Sprintf("constraint %s", con)
+		var body string
 		if cur, ok := info.CurrentVersion(name); ok {
 			body = fmt.Sprintf("resolved %-10s constraint %s", cur, con)
 		} else {
 			body = fmt.Sprintf("constraint %-14s (not resolved)", con)
 		}
-		fmt.Fprintf(a.out, "  %-26s %s\n", name, body)
+		fmt.Fprintf(&b, "  %-26s %s\n", name, body)
 	}
 	for name, con := range info.DevDependencies {
-		fmt.Fprintf(a.out, "  %-26s constraint %s (dev)\n", name, con)
+		fmt.Fprintf(&b, "  %-26s constraint %s (dev)\n", name, con)
 	}
 	for name, kind := range info.Others {
-		fmt.Fprintf(a.out, "  %-26s (%s source; versioned edits not supported in v1)\n", name, kind)
+		fmt.Fprintf(&b, "  %-26s (%s source; versioned edits not supported in v1)\n", name, kind)
 	}
-	return nil
+	_, err = io.WriteString(a.out, b.String())
+	return err
 }
 
 func (a *app) renderAnalyzeJSON(info *project.Info) error {
@@ -120,9 +123,12 @@ func (a *app) renderAnalyzeJSON(info *project.Info) error {
 		}{Name: name, Kind: kind}
 		out.Others = append(out.Others, v)
 	}
-	payload, _ := json.MarshalIndent(out, "", "  ")
-	fmt.Fprintln(a.out, string(payload))
-	return nil
+	payload, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(a.out, string(payload)+"\n")
+	return err
 }
 
 func flutterDart(info *project.Info) string {
@@ -141,7 +147,7 @@ func (a *app) upgrade(cmd *cobra.Command, pkg, ver string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.preflightToolchain(info); err != nil {
+	if err := a.preflightToolchain(ctx, info); err != nil {
 		return err
 	}
 	if err := a.ensureLocked(ctx, info); err != nil {
@@ -209,9 +215,11 @@ func (a *app) upgrade(cmd *cobra.Command, pkg, ver string) error {
 			return err
 		}
 
-		// No verified fix found: nothing to apply.
+		// No verified fix found: nothing to apply. A classified resolution
+		// error makes the CLI exit non-zero (5) so scripts can tell "no fix"
+		// apart from a successful upgrade.
 		if res.NoFix || res.Fix == nil {
-			return nil
+			return thawerrors.New(thawerrors.ClassResolution, "no small verified fix found automatically")
 		}
 	}
 
@@ -229,9 +237,9 @@ func (a *app) upgrade(cmd *cobra.Command, pkg, ver string) error {
 				"pubspec.lock — it will not recover this unrelated work.",
 			names)
 		if a.mode == report.ModeHuman {
-			fmt.Fprintln(a.out, warn)
+			_, _ = fmt.Fprintln(a.out, warn)
 		} else {
-			fmt.Fprintln(a.stderr, warn)
+			_, _ = fmt.Fprintln(a.stderr, warn)
 		}
 	}
 
@@ -241,7 +249,7 @@ func (a *app) upgrade(cmd *cobra.Command, pkg, ver string) error {
 	if a.mode == report.ModeHuman && !a.autoYes {
 		apply = a.prompt("\nApply these changes?")
 		if !apply {
-			fmt.Fprintln(a.out, "Not applied. Your project is unchanged.")
+			_, _ = fmt.Fprintln(a.out, "Not applied. Your project is unchanged.")
 			return nil
 		}
 	}
@@ -319,10 +327,19 @@ func (a *app) undo(cmd *cobra.Command) error {
 	if perr != nil {
 		return perr
 	}
-	if drifted && a.mode == report.ModeHuman && !a.autoYes {
-		if !a.prompt("Your pubspec.yaml has changed since Thaw's last change \u2014 undoing will discard those edits. Continue?") {
-			fmt.Fprintln(a.out, "Undo cancelled. Your project is unchanged.")
-			return nil
+	if drifted && !a.autoYes {
+		if a.mode == report.ModeHuman {
+			if !a.prompt("Your pubspec.yaml has changed since Thaw's last change \u2014 undoing will discard those edits. Continue?") {
+				_, _ = fmt.Fprintln(a.out, "Undo canceled. Your project is unchanged.")
+				return nil
+			}
+		} else {
+			// Non-interactive (JSON) callers never get to answer a prompt, so
+			// refuse loudly instead of silently discarding manual edits. They
+			// can opt in with --yes.
+			return thawerrors.NewHint(thawerrors.ClassApply,
+				"pubspec.yaml has been edited since Thaw's last apply; undoing would discard those edits",
+				"re-run with --yes to discard them, or revert your edits first")
 		}
 	}
 	undid, err := st.Undo()

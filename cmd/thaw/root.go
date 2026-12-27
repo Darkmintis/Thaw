@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
-	execx "github.com/darkmintis/Thaw/internal/exec"
-	"github.com/darkmintis/Thaw/internal/project"
-	"github.com/darkmintis/Thaw/internal/pubapi"
-	"github.com/darkmintis/Thaw/internal/report"
-	"github.com/darkmintis/Thaw/internal/semver"
-	"github.com/darkmintis/Thaw/internal/verifier"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
+	execx "github.com/darkmintis/thaw/internal/exec"
+	"github.com/darkmintis/thaw/internal/project"
+	"github.com/darkmintis/thaw/internal/pubapi"
+	"github.com/darkmintis/thaw/internal/report"
+	"github.com/darkmintis/thaw/internal/semver"
+	"github.com/darkmintis/thaw/internal/verifier"
 	"github.com/spf13/cobra"
 )
 
@@ -87,7 +87,7 @@ func (a *app) projectInfo(ctx context.Context) (*project.Info, error) {
 // preflightToolchain verifies the toolchain the project needs is on PATH and,
 // once for the run, that its version satisfies Thaw's minimum. Version checks
 // happen up front so a user never fails confusingly deep into execution.
-func (a *app) preflightToolchain(info *project.Info) error {
+func (a *app) preflightToolchain(ctx context.Context, info *project.Info) error {
 	bin := info.PubBinary()
 	if _, err := execx.LookPath(bin); err != nil {
 		return thawerrors.NewHint(thawerrors.ClassEnv,
@@ -95,7 +95,7 @@ func (a *app) preflightToolchain(info *project.Info) error {
 			"install the Flutter/Dart SDK and ensure it is on your PATH: https://docs.flutter.dev/get-started/install")
 	}
 	// `dart --version` / `flutter --version` print the Dart SDK version.
-	stdout, err := a.runner.Run(context.Background(), info.Dir, bin, "--version")
+	stdout, err := a.runner.Run(ctx, info.Dir, bin, "--version")
 	if err != nil {
 		// Some toolchains need --version routed to stderr or a tty; do not
 		// hard-fail on the probe itself, the toolchain is present.
@@ -150,10 +150,17 @@ func (a *app) api() *pubapi.Client {
 }
 
 // ensureLocked establishes a baseline pubspec.lock when the project was never
-// resolved.
+// resolved. Plan §7: this is not a hard error, but the user is told it is
+// happening (on stderr in JSON mode so stdout stays a single JSON document).
 func (a *app) ensureLocked(ctx context.Context, info *project.Info) error {
 	if info.Lock != nil {
 		return nil
+	}
+	msg := fmt.Sprintf("pubspec.lock is missing; running `%s pub get` to establish a baseline...", info.PubBinary())
+	if a.mode == report.ModeJSON {
+		_, _ = fmt.Fprintln(a.stderr, msg)
+	} else {
+		_, _ = fmt.Fprintln(a.out, msg)
 	}
 	_, err := a.runner.Run(ctx, info.Dir, info.PubBinary(), "pub", "get")
 	if err != nil {
@@ -175,7 +182,7 @@ func (a *app) prompt(question string) bool {
 	if !isTerminal(a.stdin) {
 		return false
 	}
-	fmt.Fprintf(a.out, "%s [y/N] ", question)
+	_, _ = fmt.Fprintf(a.out, "%s [y/N] ", question)
 	var answer string
 	_, err := fmt.Fscanln(a.stdin, &answer)
 	if err != nil {
@@ -266,15 +273,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func renderHumanError(w io.Writer, err error, verbose bool) {
-	fmt.Fprintf(w, "error: %s\n", thawerrors.MessageOf(err))
+	_, _ = fmt.Fprintf(w, "error: %s\n", thawerrors.MessageOf(err))
 	if hint := thawerrors.HintOf(err); hint != "" {
-		fmt.Fprintf(w, "hint: %s\n", hint)
+		_, _ = fmt.Fprintf(w, "hint: %s\n", hint)
 	}
 	if stderr := thawerrors.StderrOf(err); stderr != "" {
 		if verbose {
-			fmt.Fprintf(w, "\n--- toolchain output ---\n%s\n", strings.TrimRight(stderr, "\n"))
+			_, _ = fmt.Fprintf(w, "\n--- toolchain output ---\n%s\n", strings.TrimRight(stderr, "\n"))
 		} else {
-			fmt.Fprintln(w, "log: re-run with --verbose to see the full toolchain output")
+			_, _ = fmt.Fprintln(w, "log: re-run with --verbose to see the full toolchain output")
 		}
 	}
 }
@@ -295,5 +302,5 @@ func renderJSONError(w io.Writer, err error) {
 	out.Error.Message = thawerrors.MessageOf(err)
 	out.Error.Hint = thawerrors.HintOf(err)
 	payload, _ := json.Marshal(out)
-	fmt.Fprintln(w, string(payload))
+	_, _ = fmt.Fprintln(w, string(payload))
 }

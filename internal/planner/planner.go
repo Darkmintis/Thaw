@@ -7,6 +7,7 @@ package planner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -15,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/darkmintis/Thaw/internal/explainer"
-	"github.com/darkmintis/Thaw/internal/project"
-	"github.com/darkmintis/Thaw/internal/pubapi"
-	"github.com/darkmintis/Thaw/internal/pubconstraint"
-	"github.com/darkmintis/Thaw/internal/semver"
-	"github.com/darkmintis/Thaw/internal/verifier"
+	"github.com/darkmintis/thaw/internal/explainer"
+	"github.com/darkmintis/thaw/internal/project"
+	"github.com/darkmintis/thaw/internal/pubapi"
+	"github.com/darkmintis/thaw/internal/pubconstraint"
+	"github.com/darkmintis/thaw/internal/semver"
+	"github.com/darkmintis/thaw/internal/verifier"
 )
 
 // Defaults for the search budget (deep search overrides these).
@@ -245,11 +246,21 @@ func verifyPass(ctx context.Context, opts Options, content []byte, direct []proj
 }
 
 func (o Options) offline() *verifier.Verifier {
-	return &verifier.Verifier{Runner: o.Verifier.Runner, Mode: verifier.ModeOffline, Timeout: o.Verifier.Timeout}
+	return &verifier.Verifier{
+		Runner:     o.Verifier.Runner,
+		Mode:       verifier.ModeOffline,
+		Timeout:    o.Verifier.Timeout,
+		ProjectDir: o.Project.Dir,
+	}
 }
 
 func (o Options) online() *verifier.Verifier {
-	return &verifier.Verifier{Runner: o.Verifier.Runner, Mode: verifier.ModeOnline, Timeout: o.Verifier.Timeout}
+	return &verifier.Verifier{
+		Runner:     o.Verifier.Runner,
+		Mode:       verifier.ModeOnline,
+		Timeout:    o.Verifier.Timeout,
+		ProjectDir: o.Project.Dir,
+	}
 }
 
 // singleChanges enumerates candidate single-package changes: SDK constraint
@@ -336,7 +347,13 @@ func (o Options) versionChanges(ctx context.Context, pkg string, limit int) ([]c
 
 	data, err := o.API.Get(ctx, pkg)
 	if err != nil {
-		// Network problems must not silently empty the search; surface them.
+		// A package that simply isn't on pub.dev (e.g. a private hosted
+		// dependency) has no browsable candidates; skip it. Network problems
+		// must not silently empty the search, so they still propagate.
+		var notFound *pubapi.NotFoundError
+		if errors.As(err, &notFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	var out []candidate

@@ -14,9 +14,9 @@ import (
 	"path/filepath"
 	"time"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
-	execx "github.com/darkmintis/Thaw/internal/exec"
-	"github.com/darkmintis/Thaw/internal/project"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
+	execx "github.com/darkmintis/thaw/internal/exec"
+	"github.com/darkmintis/thaw/internal/project"
 )
 
 // StateDir returns Thaw's state directory (~/.thaw, or $THAW_STATE_DIR for
@@ -163,7 +163,7 @@ func (s *Store) Apply(ctx context.Context, opts ApplyOptions) (*ApplyResult, err
 	if err := s.AcquireLock(); err != nil {
 		return nil, err
 	}
-	defer s.ReleaseLock()
+	defer func() { _ = s.ReleaseLock() }()
 
 	content, err := os.ReadFile(opts.Project.PubspecPath)
 	if err != nil {
@@ -220,7 +220,7 @@ func (s *Store) Apply(ctx context.Context, opts ApplyOptions) (*ApplyResult, err
 	out, err := opts.Runner.Run(ctx, s.projectDir, opts.PubBinary, "pub", "get")
 	res.Output = out
 	if err != nil {
-		// Automatic rollback â€” always, no exceptions.
+		// Automatic rollback — always, no exceptions.
 		if rerr := s.restore(snap); rerr != nil {
 			return nil, fmt.Errorf("apply failed (%v) and additionally failed to restore snapshot: %v", err, rerr)
 		}
@@ -258,6 +258,11 @@ type UndoResult struct {
 
 // Undo restores the single most recent snapshot after a drift check.
 func (s *Store) Undo() (*UndoResult, error) {
+	if err := s.AcquireLock(); err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.ReleaseLock() }()
+
 	snap, err := s.load()
 	if err != nil {
 		return nil, err
@@ -287,6 +292,9 @@ func (s *Store) drifted(snap *Snapshot) (bool, error) {
 }
 
 // restore writes the snapshot's before contents back over the real files.
+// A file that did not exist before the apply (nil snapshot data) is removed,
+// so a failed apply on a lockless project does not leave a generated
+// pubspec.lock behind.
 func (s *Store) restore(snap *Snapshot) error {
 	rel := []struct {
 		name string
@@ -296,10 +304,14 @@ func (s *Store) restore(snap *Snapshot) error {
 		{"pubspec.lock", snap.Files.PubspecLock},
 	}
 	for _, f := range rel {
+		target := filepath.Join(s.projectDir, f.name)
 		if f.data == nil {
+			if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("removing %s created during apply: %w", f.name, err)
+			}
 			continue
 		}
-		if err := atomicWrite(filepath.Join(s.projectDir, f.name), f.data, 0o644); err != nil {
+		if err := atomicWrite(target, f.data, 0o644); err != nil {
 			return fmt.Errorf("restoring %s: %w", f.name, err)
 		}
 	}
@@ -356,7 +368,7 @@ func (s *Store) load() (*Snapshot, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, thawerrors.WrapHint(thawerrors.ClassProject,
-				"Nothing to undo â€” no previous Thaw changes found.",
+				"Nothing to undo — no previous Thaw changes found.",
 				"run `thaw <package>@<version>` first to apply a change", err)
 		}
 		return nil, thawerrors.Wrap(thawerrors.ClassProject, "reading snapshot", err)

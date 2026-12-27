@@ -27,7 +27,7 @@ jobs:
             ext=""
             if [ "$os" = "windows" ]; then ext=".exe"; fi
             out="dist/thaw-${os}-${arch}${ext}"
-            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -ldflags "-X github.com/darkmintis/Thaw/internal/version.Version=${version}" -o "$out" ./cmd/thaw
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -ldflags "-X github.com/darkmintis/thaw/internal/version.Version=${version}" -o "$out" ./cmd/thaw
             (cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
           done
       - name: Upload release assets

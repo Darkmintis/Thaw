@@ -49,7 +49,7 @@ func TestGet(t *testing.T) {
 			t.Error("expected User-Agent header")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(packageDoc))
+		_, _ = w.Write([]byte(packageDoc))
 	})
 	pkg, err := c.Get(context.Background(), "firebase_core")
 	if err != nil {
@@ -73,7 +73,7 @@ func TestGet(t *testing.T) {
 func TestGetNotFound(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"error": {"message": "Package not found"}}`))
+		_, _ = w.Write([]byte(`{"error": {"message": "Package not found"}}`))
 	})
 	_, err := c.Get(context.Background(), "not_a_real_package")
 	if err == nil {
@@ -93,7 +93,7 @@ func TestGetRetriesOnServerError(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		w.Write([]byte(packageDoc))
+		_, _ = w.Write([]byte(packageDoc))
 	})
 	pkg, err := c.Get(context.Background(), "firebase_core")
 	if err != nil {
@@ -124,7 +124,7 @@ func TestGetTimeout(t *testing.T) {
 	// problem, not a bogus result.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(2 * time.Second) // always later than the client timeout
-		w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(func() {
 		srv.CloseClientConnections() // unblock Close instead of waiting for the hanging handler
@@ -151,10 +151,10 @@ func TestPagination(t *testing.T) {
 		pages++
 		w.Header().Set("Content-Type", "application/json")
 		if pages == 1 {
-			w.Write([]byte(`{"name":"bigpkg","versions":[{"version":"1.0.0","pubspec":{}}],"next":"/packages/bigpkg?page=2"}`))
+			_, _ = w.Write([]byte(`{"name":"bigpkg","versions":[{"version":"1.0.0","pubspec":{}}],"next":"/packages/bigpkg?page=2"}`))
 			return
 		}
-		w.Write([]byte(`{"name":"bigpkg","versions":[{"version":"2.0.0","pubspec":{}}]}`))
+		_, _ = w.Write([]byte(`{"name":"bigpkg","versions":[{"version":"2.0.0","pubspec":{}}]}`))
 	})
 	pkg, err := c.Get(context.Background(), "bigpkg")
 	if err != nil {
@@ -171,7 +171,7 @@ func TestPagination(t *testing.T) {
 func TestVersionsAscending(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(packageDoc))
+		_, _ = w.Write([]byte(packageDoc))
 	})
 	vs, err := c.Versions(context.Background(), "firebase_core")
 	if err != nil {

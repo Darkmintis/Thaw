@@ -103,9 +103,16 @@ var (
 	bothRe      = regexp.MustCompile(`(` + pkgRe + `)(` + verRe + `)?\s+depends\s+on\s+both\s+([^,]+?) and ([^,;]+)`)
 	incompatRe  = regexp.MustCompile(`(` + pkgRe + `)(` + verRe + `)?\s+is\s+incompatible\s+with\s+(` + pkgRe + `)(` + verRe + `)?`)
 	notDepRe    = regexp.MustCompile(`(` + pkgRe + `)(` + verRe + `)?\s+(?:which\s+)?doesn'?t\s+depend\s+on\s+(?:any\s+version\s+of\s+)?(` + pkgRe + `)`)
-	forbiddenRe = regexp.MustCompile(`(` + pkgRe + `)(?:\s+[a-z]+\s+[a-z]+)?\s+is\s+forbidden`)
-	sdkReqRe    = regexp.MustCompile(`(` + pkgRe + `)(?:\s+[\w.+-]+)?(?:\s+which)?\s+requires\s+SDK\s+version\s+([^,;]+)`)
-	currentSDK  = regexp.MustCompile(`(?i)current\s+(?:dart\s+)?sdk\s+version\s+is\s+([\d][\w.+-]*)`)
+	// forbiddenRe matches both "dart_style 2.3.2 is forbidden" and
+	// "flutter_lints from sdk is forbidden" (the solver's modern phrasing
+	// usually carries a version token before "is forbidden").
+	forbiddenRe = regexp.MustCompile(`(` + pkgRe + `)(` + verRe + `)?(?:\s+from\s+(` + pkgRe + `))?\s+is\s+forbidden`)
+	// sdkMissingRe matches "_macros from sdk doesn't exist".
+	sdkMissingRe = regexp.MustCompile(`(` + pkgRe + `)\s+from\s+sdk\s+doesn'?t\s+exist`)
+	// requiresFromSDKRe matches "X 1.0.0 requires Y 1.0.0 from sdk".
+	requiresFromSDKRe = regexp.MustCompile(`(` + pkgRe + `)(` + verRe + `)?\s+requires\s+(` + pkgRe + `)(` + verRe + `)?\s+from\s+sdk`)
+	sdkReqRe          = regexp.MustCompile(`(` + pkgRe + `)(?:\s+[\w.+-]+)?(?:\s+which)?\s+requires\s+SDK\s+version\s+([^,;]+)`)
+	currentSDK        = regexp.MustCompile(`(?i)current\s+(?:dart\s+)?sdk\s+version\s+is\s+([\d][\w.+-]*)`)
 )
 
 // Explain parses raw solver failure output into a Conflict.
@@ -163,9 +170,40 @@ func Explain(raw string) *Conflict {
 		c.addLink(Link{From: from, FromVer: fromVer, To: m[3], ToVer: "none"})
 	}
 
-	// "X is forbidden".
+	// "X <version> is forbidden" / "X from sdk is forbidden".
 	for _, m := range forbiddenRe.FindAllStringSubmatch(raw, -1) {
-		c.addBlocker(Blocker{Package: m[1], Reason: "is forbidden"})
+		if isStopWord(m[1]) {
+			continue
+		}
+		reason := "is forbidden"
+		if m[3] != "" {
+			reason = "from " + m[3] + " is forbidden"
+		}
+		c.addBlocker(Blocker{Package: m[1], Version: cleanVer(m[2]), Reason: reason})
+	}
+
+	// "_macros from sdk doesn't exist" — a package the solver expected from
+	// the installed SDK is not present in this Dart SDK.
+	for _, m := range sdkMissingRe.FindAllStringSubmatch(raw, -1) {
+		if isStopWord(m[1]) {
+			continue
+		}
+		c.addBlocker(Blocker{
+			Package: m[1],
+			Reason:  "is an SDK-provided package that does not exist in the installed Dart SDK",
+		})
+	}
+
+	// "X <version> requires Y <version> from sdk" — records the dependency
+	// edge so the report/planner can see which package pulls the SDK package.
+	for _, m := range requiresFromSDKRe.FindAllStringSubmatch(raw, -1) {
+		from, fromVer := subject(m[1], m[2])
+		to := m[3]
+		if from == "" || to == "" || isStopWord(to) {
+			continue
+		}
+		toVer := strings.TrimSpace(cleanVer(m[4]) + " from sdk")
+		c.addLink(Link{From: from, FromVer: cleanVer(fromVer), To: to, ToVer: toVer})
 	}
 
 	return c
@@ -187,15 +225,15 @@ func subject(pkg, ver string) (outPkg, outVer string) {
 
 // validPkg rejects tokens that are not pub package names. The solver's
 // messages contain version fragments (">=4.0.0", "0", "<4.1.1") that reuse the
-// same character set, but pub package names always start with a letter, so a
-// leading digit disqualifies a token (e.g. the "0" in "<4.0.0 is
-// incompatible").
+// same character set, but pub package names always start with a letter or an
+// underscore (SDK-private packages such as _macros do), so a leading digit or
+// operator disqualifies a token (e.g. the "0" in "<4.0.0 is incompatible").
 func validPkg(s string) bool {
 	if s == "" {
 		return false
 	}
 	c := s[0]
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 }
 
 func isStopWord(s string) bool {
@@ -203,7 +241,7 @@ func isStopWord(s string) bool {
 }
 
 func (c *Conflict) addLink(l Link) {
-	if l.From == "" || l.To == "" || validPkg(l.From) == false || validPkg(l.To) == false {
+	if l.From == "" || l.To == "" || !validPkg(l.From) || !validPkg(l.To) {
 		return
 	}
 	for _, existing := range c.Chain {
@@ -215,7 +253,7 @@ func (c *Conflict) addLink(l Link) {
 }
 
 func (c *Conflict) addBlocker(b Blocker) {
-	if b.Package == "" || validPkg(b.Package) == false {
+	if b.Package == "" || !validPkg(b.Package) {
 		return
 	}
 	for _, existing := range c.Blockers {

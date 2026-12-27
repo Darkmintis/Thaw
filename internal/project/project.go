@@ -11,8 +11,8 @@ import (
 	"os"
 	"path/filepath"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
-	execx "github.com/darkmintis/Thaw/internal/exec"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
+	execx "github.com/darkmintis/thaw/internal/exec"
 	"gopkg.in/yaml.v3"
 )
 
@@ -282,6 +282,54 @@ func EditPubspec(content []byte, changes []Change) ([]byte, error) {
 		if err := applyChange(root, ch); err != nil {
 			return nil, err
 		}
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, thawerrors.Wrap(thawerrors.ClassProject, "rendering pubspec.yaml", err)
+	}
+	if err := enc.Close(); err != nil {
+		return nil, thawerrors.Wrap(thawerrors.ClassProject, "rendering pubspec.yaml", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// AbsolutizePaths rewrites relative `path:` dependency entries in a pubspec
+// document (or pubspec_overrides.yaml) to absolute paths rooted at baseDir.
+// Scratch verification copies live outside the project and would otherwise
+// resolve relative path dependencies against the wrong directory. The original
+// content is returned unchanged when nothing needs rewriting.
+func AbsolutizePaths(content []byte, baseDir string) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(content, &doc); err != nil {
+		return nil, thawerrors.Wrap(thawerrors.ClassProject, "malformed pubspec.yaml", err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return content, nil
+	}
+	root := doc.Content[0]
+	changed := false
+	for _, section := range []string{"dependencies", "dev_dependencies", "dependency_overrides"} {
+		sec := findValue(root, section)
+		if sec == nil || sec.Kind != yaml.MappingNode {
+			continue
+		}
+		for i := 0; i+1 < len(sec.Content); i += 2 {
+			dep := sec.Content[i+1]
+			if dep.Kind != yaml.MappingNode {
+				continue
+			}
+			p := findValue(dep, "path")
+			if p == nil || p.Kind != yaml.ScalarNode || p.Value == "" || filepath.IsAbs(p.Value) {
+				continue
+			}
+			p.Value = filepath.Join(baseDir, p.Value)
+			changed = true
+		}
+	}
+	if !changed {
+		return content, nil
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)

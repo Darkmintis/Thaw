@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	execx "github.com/darkmintis/Thaw/internal/exec"
-	"github.com/darkmintis/Thaw/internal/project"
+	execx "github.com/darkmintis/thaw/internal/exec"
+	"github.com/darkmintis/thaw/internal/project"
 )
 
 // realDart locates a dart binary or skips the test.
@@ -43,6 +43,31 @@ func TestRealDartGetResolvesOfflineProject(t *testing.T) {
 	}
 	if !res.OK {
 		t.Fatalf("expected resolution to succeed with local path deps, got:\n%s", res.FailureOutput())
+	}
+}
+
+// TestRealDartGetResolvesRelativePathDepWithProjectDir covers real projects
+// that reference local packages by relative path. The scratch copy must
+// rewrite those paths against ProjectDir, otherwise the real resolver fails
+// even though the candidate is valid for the actual project.
+func TestRealDartGetResolvesRelativePathDepWithProjectDir(t *testing.T) {
+	root := t.TempDir()
+	writeLocalDep(t, root, localDep{dir: "pkgs/b", name: "b", version: "1.4.0"})
+	writeLocalDep(t, root, localDep{
+		dir: "pkgs/a", name: "a", version: "1.0.0",
+		pathDeps: map[string]string{"b": "../b"},
+	})
+	app := "name: app\nenvironment:\n  sdk: \">=3.4.0 <4.0.0\"\ndependencies:\n  a:\n    path: pkgs/a\n"
+
+	ctx := context.Background()
+	v := &Verifier{Runner: &execx.RealRunner{}, Timeout: 3 * time.Minute, ProjectDir: root}
+
+	res, err := v.Verify(ctx, realDart(t), []byte(app))
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if !res.OK {
+		t.Fatalf("expected relative path dependency to resolve from scratch dir, got:\n%s", res.FailureOutput())
 	}
 }
 

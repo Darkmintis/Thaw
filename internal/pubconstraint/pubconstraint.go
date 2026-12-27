@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/darkmintis/Thaw/internal/semver"
+	"github.com/darkmintis/thaw/internal/semver"
 )
 
 type opKind int

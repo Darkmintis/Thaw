@@ -1,4 +1,4 @@
-module github.com/darkmintis/Thaw
+module github.com/darkmintis/thaw
 
 go 1.25.0
 

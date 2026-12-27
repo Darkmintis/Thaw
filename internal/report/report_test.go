@@ -23,7 +23,7 @@ func TestUpgradeReportDirectOK(t *testing.T) {
 	if !strings.Contains(out, "firebase_core  3.8.1 → 4.1.0") {
 		t.Errorf("header missing:\n%s", out)
 	}
-	if !strings.Contains(out, "valid with the current constraints") {
+	if !strings.Contains(out, "No conflicts — the upgrade resolves directly") {
 		t.Errorf("direct-ok message missing:\n%s", out)
 	}
 }
@@ -84,7 +84,7 @@ func TestUpgradeReportFix(t *testing.T) {
 		"✗ Cannot upgrade directly",
 		"BLOCKERS",
 		"• firebase_auth 5.3.0 requires firebase_core <4.0.0",
-		"MINIMUM FIX",
+		"SMALL VERIFIED FIX",
 		"1. firebase_auth      5.3.0 → 6.0.0",
 		"✓ Verified: this combination resolves",
 	} {

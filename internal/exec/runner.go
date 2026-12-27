@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"sync/atomic"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
 )
 
 // Runner executes external commands (mockable boundary).

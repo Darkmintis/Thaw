@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
-	"github.com/darkmintis/Thaw/internal/explainer"
-	"github.com/darkmintis/Thaw/internal/project"
-	"github.com/darkmintis/Thaw/internal/pubapi"
-	"github.com/darkmintis/Thaw/internal/verifier"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
+	"github.com/darkmintis/thaw/internal/explainer"
+	"github.com/darkmintis/thaw/internal/project"
+	"github.com/darkmintis/thaw/internal/pubapi"
+	"github.com/darkmintis/thaw/internal/verifier"
 	"gopkg.in/yaml.v3"
 )
 
@@ -91,14 +91,14 @@ func firebaseAPI(t *testing.T) (*pubapi.Client, string) {
 	hdl := func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/packages/firebase_auth":
-			w.Write([]byte(`{"name":"firebase_auth","latest":{"version":"6.0.0","pubspec":{}},"versions":[
+			_, _ = w.Write([]byte(`{"name":"firebase_auth","latest":{"version":"6.0.0","pubspec":{}},"versions":[
 				{"version":"6.0.0","pubspec":{"dependencies":{"firebase_core":"^4.0.0"}}},
 				{"version":"5.3.1","pubspec":{"dependencies":{"firebase_core":"<4.0.0"}}},
 				{"version":"5.3.0","pubspec":{"dependencies":{"firebase_core":"<4.0.0"}}}
 			]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(`{"error":{"message":"package not found"}}`))
+			_, _ = w.Write([]byte(`{"error":{"message":"package not found"}}`))
 		}
 	}
 	return newAPI(t, hdl), ""
@@ -112,10 +112,10 @@ func firebaseResolver(t *testing.T, target string) *resolverFake {
 		if core != target {
 			return false, "version solving failed."
 		}
-		switch {
-		case auth == "6.0.0":
+		switch auth {
+		case "6.0.0":
 			return true, ""
-		case auth == "^5.3.0":
+		case "^5.3.0":
 			return false, "Because example depends on firebase_auth ^5.3.0 which depends on firebase_core <4.0.0, version solving failed."
 		default:
 			return false, "version solving failed."
@@ -240,7 +240,7 @@ func TestPlanNoFix(t *testing.T) {
 	api := newAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/packages/firebase_auth":
-			w.Write([]byte(`{"name":"firebase_auth","latest":{"version":"5.5.0","pubspec":{}},"versions":[
+			_, _ = w.Write([]byte(`{"name":"firebase_auth","latest":{"version":"5.5.0","pubspec":{}},"versions":[
 				{"version":"5.5.0","pubspec":{"dependencies":{"firebase_core":"^4.0.0"}}},
 				{"version":"5.4.0","pubspec":{"dependencies":{"firebase_core":"^4.0.0"}}}
 			]}`))

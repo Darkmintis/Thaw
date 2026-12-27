@@ -239,6 +239,43 @@ func TestEditPubspecAddsMissingSDK(t *testing.T) {
 	}
 }
 
+func TestAbsolutizePaths(t *testing.T) {
+	base := t.TempDir()
+	in := []byte("name: app\ndependencies:\n  local:\n    path: pkgs/local\n  hosted: ^1.0.0\ndev_dependencies:\n  tool:\n    path: tools/tool\n")
+	out, err := AbsolutizePaths(in, base)
+	if err != nil {
+		t.Fatalf("AbsolutizePaths: %v", err)
+	}
+	for _, want := range []string{filepath.Join(base, "pkgs", "local"), filepath.Join(base, "tools", "tool")} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("expected absolute path %q in:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(string(out), "hosted: ^1.0.0") {
+		t.Errorf("versioned dependency changed:\n%s", out)
+	}
+}
+
+func TestAbsolutizePathsLeavesUnchangedContentAlone(t *testing.T) {
+	base := t.TempDir()
+	in := []byte("name: app\ndependencies:\n  http: ^1.0.0\n")
+	out, err := AbsolutizePaths(in, base)
+	if err != nil {
+		t.Fatalf("AbsolutizePaths: %v", err)
+	}
+	if string(out) != string(in) {
+		t.Errorf("content without relative paths should be returned untouched:\n%s", out)
+	}
+	abs := []byte("name: app\ndependencies:\n  local:\n    path: " + filepath.Join(base, "pkgs", "local") + "\n")
+	out, err = AbsolutizePaths(abs, base)
+	if err != nil {
+		t.Fatalf("AbsolutizePaths: %v", err)
+	}
+	if string(out) != string(abs) {
+		t.Errorf("already-absolute path should be untouched:\n%s", out)
+	}
+}
+
 func TestEditPubspecReplacesMapValuedDep(t *testing.T) {
 	content := []byte("name: x\ndependencies:\n  flutter:\n    sdk: flutter\n  path: ^1.0.0\n")
 	out, err := EditPubspec(content, []Change{{Target: TargetDependencies, Package: "flutter", To: "^4.0.0"}})

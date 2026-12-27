@@ -15,9 +15,9 @@ import (
 	"sort"
 	"time"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
-	"github.com/darkmintis/Thaw/internal/semver"
-	"github.com/darkmintis/Thaw/internal/version"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
+	"github.com/darkmintis/thaw/internal/semver"
+	"github.com/darkmintis/thaw/internal/version"
 )
 
 const (
@@ -180,7 +180,7 @@ func (c *Client) get(ctx context.Context, rawURL string) (*packageResponse, erro
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if readErr != nil {
 			lastErr = thawerrors.Wrap(thawerrors.ClassNetwork, "reading pub.dev response", readErr)
 			continue

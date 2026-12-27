@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 # Thaw install script — downloads the latest GitHub Release binary.
-# Usage: curl -sSL https://raw.githubusercontent.com/darkmintis/Thaw/main/install/install.sh | sh
+# Usage: curl -sSL https://raw.githubusercontent.com/darkmintis/thaw/main/install/install.sh | sh
 set -eu
 
-REPO="${THAW_REPO:-darkmintis/Thaw}"
+REPO="${THAW_REPO:-darkmintis/thaw}"
 BIN_DIR="${THAW_INSTALL_DIR:-$HOME/.local/bin}"
 VERSION="${THAW_VERSION:-latest}"
 

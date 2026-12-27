@@ -3,7 +3,7 @@ package pubconstraint
 import (
 	"testing"
 
-	"github.com/darkmintis/Thaw/internal/semver"
+	"github.com/darkmintis/thaw/internal/semver"
 )
 
 func v(t *testing.T, s string) semver.Version {

@@ -140,6 +140,57 @@ func TestNoStopWordPackages(t *testing.T) {
 	}
 }
 
+// TestModernForbiddenConflict covers the real output modern pub emits when a
+// pinned dependency blocks an upgrade: the blocker carries a version token
+// ("dart_style 2.3.2 is forbidden"), which the original parser dropped.
+func TestModernForbiddenConflict(t *testing.T) {
+	c := Explain(loadFixture(t, "modern_forbidden_conflict.txt"))
+
+	found := false
+	for _, b := range c.Blockers {
+		if b.Package == "dart_style" && b.Version == "2.3.2" && strings.Contains(b.Reason, "forbidden") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected blocker dart_style 2.3.2 is forbidden, got %+v", c.Blockers)
+	}
+	links(t, c, []Link{
+		{From: "dart_style", To: "analyzer", ToVer: ">=5.12.0 <7.0.0"},
+		{From: "smoke_app2", To: "analyzer", ToVer: "7.0.0"},
+		{From: "smoke_app2", To: "dart_style", ToVer: "2.3.2"},
+	})
+	// The true blocker (dart_style) must be among the implicated packages so
+	// the planner has a candidate to search.
+	if !slices.Contains(c.Implicated(), "dart_style") {
+		t.Errorf("implicated = %v, want dart_style", c.Implicated())
+	}
+}
+
+// TestSDKMissingPackage covers the real output when the requested version
+// depends on an SDK-provided package (macros/_macros) the installed Dart SDK
+// does not ship.
+func TestSDKMissingPackage(t *testing.T) {
+	c := Explain(loadFixture(t, "sdk_missing_pkg.txt"))
+
+	found := false
+	for _, b := range c.Blockers {
+		if b.Package == "_macros" && strings.Contains(b.Reason, "Dart SDK") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected _macros SDK-missing blocker, got %+v", c.Blockers)
+	}
+	links(t, c, []Link{
+		{From: "analyzer", To: "_macros", ToVer: "0.3.1 from sdk"},
+		{From: "smoke_app4", To: "analyzer", ToVer: "6.8.0"},
+	})
+	if c.HasSDKIssue() {
+		t.Errorf("missing SDK package must not be mistaken for an SDK constraint bump: %+v", c.SDK)
+	}
+}
+
 func TestExplainEmpty(t *testing.T) {
 	c := Explain("")
 	if len(c.Chain) != 0 || len(c.Blockers) != 0 || len(c.SDK) != 0 {

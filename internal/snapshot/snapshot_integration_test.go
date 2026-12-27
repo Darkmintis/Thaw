@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	execx "github.com/darkmintis/Thaw/internal/exec"
-	"github.com/darkmintis/Thaw/internal/project"
+	execx "github.com/darkmintis/thaw/internal/exec"
+	"github.com/darkmintis/thaw/internal/project"
 )
 
 func TestRealDartApplyUndoRoundTrip(t *testing.T) {

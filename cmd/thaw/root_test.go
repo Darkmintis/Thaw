@@ -14,11 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	thawerrors "github.com/darkmintis/Thaw/internal/errors"
-	"github.com/darkmintis/Thaw/internal/project"
-	"github.com/darkmintis/Thaw/internal/pubapi"
-	"github.com/darkmintis/Thaw/internal/report"
-	"github.com/darkmintis/Thaw/internal/semver"
+	thawerrors "github.com/darkmintis/thaw/internal/errors"
+	"github.com/darkmintis/thaw/internal/project"
+	"github.com/darkmintis/thaw/internal/pubapi"
+	"github.com/darkmintis/thaw/internal/report"
+	"github.com/darkmintis/thaw/internal/semver"
 	"github.com/spf13/cobra"
 )
 
@@ -154,7 +154,7 @@ func (v *versionRunner) Run(_ context.Context, dir, name string, args ...string)
 func TestPreflightToolchainRejectsOldDart(t *testing.T) {
 	a := &app{runner: &versionRunner{versionOut: "Dart SDK version: 2.19.0 (stable)"}}
 	info := &project.Info{PubspecPath: "pubspec.yaml"} // IsDartProject -> "dart"
-	err := a.preflightToolchain(info)
+	err := a.preflightToolchain(context.Background(), info)
 	if err == nil {
 		t.Fatal("expected an error for an old Dart SDK")
 	}
@@ -170,7 +170,7 @@ func TestPreflightToolchainRejectsOldDart(t *testing.T) {
 func TestPreflightToolchainAcceptsModernDart(t *testing.T) {
 	a := &app{runner: &versionRunner{versionOut: "Dart SDK version: 3.12.2 (stable)"}}
 	info := &project.Info{PubspecPath: "pubspec.yaml"}
-	if err := a.preflightToolchain(info); err != nil {
+	if err := a.preflightToolchain(context.Background(), info); err != nil {
 		t.Fatalf("expected no error for a modern Dart SDK, got %v", err)
 	}
 }
@@ -179,7 +179,7 @@ func TestPreflightToolchainUnparseableProceeds(t *testing.T) {
 	// If the version can't be parsed, don't hard-fail — resolution still runs.
 	a := &app{runner: &versionRunner{versionOut: "weird output"}}
 	info := &project.Info{PubspecPath: "pubspec.yaml"}
-	if err := a.preflightToolchain(info); err != nil {
+	if err := a.preflightToolchain(context.Background(), info); err != nil {
 		t.Fatalf("expected to proceed on unparseable version, got %v", err)
 	}
 }
@@ -398,7 +398,7 @@ func TestUpgradeDirectOKAppliesWithYes(t *testing.T) {
 	}
 
 	got := out.String()
-	if !strings.Contains(got, "valid with the current constraints") {
+	if !strings.Contains(got, "No conflicts — the upgrade resolves directly") {
 		t.Errorf("expected direct-ok message:\n%s", got)
 	}
 	if !strings.Contains(got, "CHANGES") || !strings.Contains(got, "dio") {

@@ -2,12 +2,13 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/darkmintis/Thaw/internal/project"
+	"github.com/darkmintis/thaw/internal/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -294,6 +295,56 @@ func TestAtomicWriteCrashInvariant(t *testing.T) {
 	}
 	if string(got) != string(updated) {
 		t.Fatalf("post-crash write corrupt: %q", got)
+	}
+}
+
+// lockLeakRunner mimics a resolver that writes a pubspec.lock before failing,
+// so a rolled-back apply on a lockless project must clean that file up.
+type lockLeakRunner struct{}
+
+func (lockLeakRunner) Run(_ context.Context, dir, name string, args ...string) (string, error) {
+	_ = os.WriteFile(filepath.Join(dir, "pubspec.lock"), []byte("packages:\n"), 0o644)
+	return "", errors.New("exit status 1: version solving failed")
+}
+
+// TestApplyRollbackRemovesGeneratedLock covers a project that had no
+// pubspec.lock before the apply: when verification fails, the lockfile the
+// resolver created must not be left behind ("your project is unchanged").
+func TestApplyRollbackRemovesGeneratedLock(t *testing.T) {
+	t.Setenv("THAW_STATE_DIR", t.TempDir())
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pubspec.yaml"), []byte(pubspecFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := project.Load(context.Background(), &fakeRunner{t: t}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Lock != nil {
+		t.Fatal("fixture should have no pubspec.lock")
+	}
+
+	res, err := st.Apply(context.Background(), ApplyOptions{
+		Project: info,
+		Changes: []project.Change{{Target: project.TargetSDK, From: ">=3.4.0 <4.0.0", To: ">=3.5.0 <4.0.0"}},
+		Runner:  lockLeakRunner{}, PubBinary: "dart", Timeout: 30 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !res.RolledBack {
+		t.Fatalf("expected rollback, got %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pubspec.lock")); !os.IsNotExist(err) {
+		t.Error("rollback left a pubspec.lock behind on a lockless project")
+	}
+	back, _ := os.ReadFile(filepath.Join(dir, "pubspec.yaml"))
+	if string(back) != pubspecFixture {
+		t.Errorf("pubspec.yaml not restored:\n%s", back)
 	}
 }
 

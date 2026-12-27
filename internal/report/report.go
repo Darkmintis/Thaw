@@ -82,7 +82,7 @@ func (r *UpgradeReport) Render(w io.Writer) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s → %s\n", r.Package, r.From, r.To)
 	if r.DirectOK {
-		b.WriteString("\n✓ Upgrade is valid with the current constraints\n")
+		b.WriteString("\n✓ No conflicts — the upgrade resolves directly\n")
 		if r.Fix != nil && len(r.Fix.Changes) > 0 {
 			b.WriteString("\nCHANGES\n")
 			for i, f := range r.Fix.Changes {
@@ -113,7 +113,9 @@ func (r *UpgradeReport) Render(w io.Writer) error {
 		b.WriteString("\nSearching for a verified fix...\n")
 	}
 	if r.Fix != nil {
-		b.WriteString("\nMINIMUM FIX\n")
+		// Plan §15: never imply mathematical minimality — this is a bounded
+		// search result, so say "a small verified fix", not "the minimum fix".
+		b.WriteString("\nSMALL VERIFIED FIX\n")
 		for i, f := range r.Fix.Changes {
 			display := targetLabel(f)
 			human := display
@@ -122,7 +124,7 @@ func (r *UpgradeReport) Render(w io.Writer) error {
 			}
 			fmt.Fprintf(&b, "  %d. %s %10s → %s\n", i+1, human, f.From, f.To)
 		}
-		b.WriteString(fmt.Sprintf("\n✓ Verified: this combination resolves with the real Dart resolver (depth %d)\n", r.Fix.Depth))
+		fmt.Fprintf(&b, "\n✓ Verified: this combination resolves with the real Dart resolver (depth %d)\n", r.Fix.Depth)
 		_, err := io.WriteString(w, b.String())
 		return err
 	}
@@ -130,6 +132,8 @@ func (r *UpgradeReport) Render(w io.Writer) error {
 		b.WriteString("\n✗ No small verified fix found automatically\n")
 		if r.NoFix.TriedCount > 0 {
 			fmt.Fprintf(&b, "  Tried: %d candidate combinations, up to %d levels deep\n", r.NoFix.TriedCount, r.NoFix.Depth)
+		} else {
+			b.WriteString("  No candidate constraint changes could be derived from the resolver's message.\n")
 		}
 		if r.NoFix.Closest != "" {
 			fmt.Fprintf(&b, "  Closest attempt: %s\n", r.NoFix.Closest)

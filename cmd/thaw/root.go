@@ -36,11 +36,12 @@ type app struct {
 	deepSearch bool
 	dir        string
 
-	runner execx.Runner
-	out    io.Writer
-	stdin  io.Reader
-	stderr io.Writer
-	log    *slog.Logger
+	runner   execx.Runner
+	lookPath func(string) (string, error)
+	out      io.Writer
+	stdin    io.Reader
+	stderr   io.Writer
+	log      *slog.Logger
 
 	// apiClient overrides the pub.dev client (tests and CI inject a stub).
 	apiClient *pubapi.Client
@@ -48,12 +49,13 @@ type app struct {
 
 func newApp() *app {
 	return &app{
-		mode:   report.ModeHuman,
-		runner: &execx.RealRunner{},
-		out:    os.Stdout,
-		stdin:  os.Stdin,
-		stderr: os.Stderr,
-		log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		mode:     report.ModeHuman,
+		runner:   &execx.RealRunner{},
+		lookPath: execx.LookPath,
+		out:      os.Stdout,
+		stdin:    os.Stdin,
+		stderr:   os.Stderr,
+		log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }
 
@@ -89,7 +91,11 @@ func (a *app) projectInfo(ctx context.Context) (*project.Info, error) {
 // happen up front so a user never fails confusingly deep into execution.
 func (a *app) preflightToolchain(ctx context.Context, info *project.Info) error {
 	bin := info.PubBinary()
-	if _, err := execx.LookPath(bin); err != nil {
+	lookPath := a.lookPath
+	if lookPath == nil {
+		lookPath = execx.LookPath
+	}
+	if _, err := lookPath(bin); err != nil {
 		return thawerrors.NewHint(thawerrors.ClassEnv,
 			fmt.Sprintf("%q not found on PATH (required by this project)", bin),
 			"install the Flutter/Dart SDK and ensure it is on your PATH: https://docs.flutter.dev/get-started/install")

@@ -151,8 +151,18 @@ func (v *versionRunner) Run(_ context.Context, dir, name string, args ...string)
 	return "", nil
 }
 
+// foundLookPath stubs binary discovery so tests never depend on a real
+// Dart/Flutter SDK being installed on the machine running them.
+func foundLookPath(string) (string, error) { return "/usr/bin/dart", nil }
+
+// missingLookPath simulates a toolchain that is not on PATH.
+func missingLookPath(string) (string, error) { return "", errors.New("not found") }
+
 func TestPreflightToolchainRejectsOldDart(t *testing.T) {
-	a := &app{runner: &versionRunner{versionOut: "Dart SDK version: 2.19.0 (stable)"}}
+	a := &app{
+		runner:   &versionRunner{versionOut: "Dart SDK version: 2.19.0 (stable)"},
+		lookPath: foundLookPath,
+	}
 	info := &project.Info{PubspecPath: "pubspec.yaml"} // IsDartProject -> "dart"
 	err := a.preflightToolchain(context.Background(), info)
 	if err == nil {
@@ -168,7 +178,10 @@ func TestPreflightToolchainRejectsOldDart(t *testing.T) {
 }
 
 func TestPreflightToolchainAcceptsModernDart(t *testing.T) {
-	a := &app{runner: &versionRunner{versionOut: "Dart SDK version: 3.12.2 (stable)"}}
+	a := &app{
+		runner:   &versionRunner{versionOut: "Dart SDK version: 3.12.2 (stable)"},
+		lookPath: foundLookPath,
+	}
 	info := &project.Info{PubspecPath: "pubspec.yaml"}
 	if err := a.preflightToolchain(context.Background(), info); err != nil {
 		t.Fatalf("expected no error for a modern Dart SDK, got %v", err)
@@ -176,11 +189,30 @@ func TestPreflightToolchainAcceptsModernDart(t *testing.T) {
 }
 
 func TestPreflightToolchainUnparseableProceeds(t *testing.T) {
-	// If the version can't be parsed, don't hard-fail — resolution still runs.
-	a := &app{runner: &versionRunner{versionOut: "weird output"}}
+	// If the version can't be parsed, don't hard-fail - resolution still runs.
+	a := &app{
+		runner:   &versionRunner{versionOut: "weird output"},
+		lookPath: foundLookPath,
+	}
 	info := &project.Info{PubspecPath: "pubspec.yaml"}
 	if err := a.preflightToolchain(context.Background(), info); err != nil {
 		t.Fatalf("expected to proceed on unparseable version, got %v", err)
+	}
+}
+
+func TestPreflightToolchainMissingBinary(t *testing.T) {
+	a := &app{runner: &versionRunner{}, lookPath: missingLookPath}
+	info := &project.Info{PubspecPath: "pubspec.yaml"}
+	err := a.preflightToolchain(context.Background(), info)
+	if err == nil {
+		t.Fatal("expected an error when dart is not on PATH")
+	}
+	class, _ := thawerrors.AsClass(err)
+	if class != thawerrors.ClassEnv {
+		t.Errorf("class = %s, want env", class)
+	}
+	if !strings.Contains(thawerrors.HintOf(err), "install") {
+		t.Errorf("expected an install hint, got %q", thawerrors.HintOf(err))
 	}
 }
 
@@ -383,6 +415,7 @@ func TestUpgradeDirectOKAppliesWithYes(t *testing.T) {
 	runner := &applyRunner{}
 	a := &app{
 		runner:    runner,
+		lookPath:  foundLookPath,
 		apiClient: stubPubServer(t, []string{"5.9.2", "5.10.0"}, "5.11.0"),
 		out:       &out,
 		stderr:    &bytes.Buffer{},
@@ -428,6 +461,7 @@ func TestUpgradeDirectOKRevertsOnFailedVerify(t *testing.T) {
 	fail := &failPubRunner{}
 	a := &app{
 		runner:    fail,
+		lookPath:  foundLookPath,
 		apiClient: stubPubServer(t, []string{"5.10.0"}, "5.11.0"),
 		out:       &out,
 		stderr:    &bytes.Buffer{},
